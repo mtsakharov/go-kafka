@@ -28,11 +28,12 @@ func (h RequestHeader) CorrelationIDBytes() []byte {
 }
 
 // ParseFlexibleHeader parses the flexible header fields (client_id +
-// TAG_BUFFER) that follow the fixed header at offset 8. Returns the client ID
-// and the offset where the request body begins.
+// TAG_BUFFER) that follow the fixed header at offset 8. In request header v2
+// client_id is a NULLABLE_STRING (INT16 length prefix), not a compact string.
+// Returns the client ID and the offset where the request body begins.
 func ParseFlexibleHeader(buf []byte) (clientID string, bodyOffset int) {
 	offset := 8
-	clientID, offset = ParseCompactString(buf, offset)
+	clientID, offset = ParseNullableString(buf, offset)
 	offset++ // TAG_BUFFER
 	return clientID, offset
 }
