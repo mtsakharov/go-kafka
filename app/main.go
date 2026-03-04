@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"io"
 	"net"
 	"os"
 )
@@ -34,27 +35,47 @@ func main() {
 
 func handleConnection(conn net.Conn) {
 	defer conn.Close()
-	buf := make([]byte, 1024)
-	_, err := conn.Read(buf)
-	if err != nil {
-		fmt.Println("error reading from connection: ", err.Error())
-		return
-	}
 
-	// Parse request header
-	// message_size is at bytes 0-3 (we can skip it)
-	requestAPIKey := binary.BigEndian.Uint16(buf[4:6])
-	requestAPIVersion := binary.BigEndian.Uint16(buf[6:8])
-	correlationID := buf[8:12]
+	// Keep reading requests from the same connection
+	for {
+		// First, read the message size (4 bytes)
+		sizeBuf := make([]byte, 4)
+		_, err := io.ReadFull(conn, sizeBuf)
+		if err != nil {
+			if err == io.EOF {
+				fmt.Println("Client closed connection")
+				return
+			}
+			fmt.Println("error reading message size: ", err.Error())
+			return
+		}
 
-	fmt.Printf("API Key: %d, API Version: %d\n", requestAPIKey, requestAPIVersion)
+		messageSize := binary.BigEndian.Uint32(sizeBuf)
+		fmt.Printf("Reading message of size: %d\n", messageSize)
 
-	// Check if this is an ApiVersions request (API Key 18)
-	if requestAPIKey == 18 {
-		handleApiVersions(conn, requestAPIVersion, correlationID)
-	} else {
-		// For other APIs, send basic response
-		sendBasicResponse(conn, correlationID)
+		// Read the rest of the message (header + body)
+		messageBuf := make([]byte, messageSize)
+		_, err = io.ReadFull(conn, messageBuf)
+		if err != nil {
+			fmt.Println("error reading message: ", err.Error())
+			return
+		}
+
+		// Parse request header
+		requestAPIKey := binary.BigEndian.Uint16(messageBuf[0:2])
+		requestAPIVersion := binary.BigEndian.Uint16(messageBuf[2:4])
+		correlationID := messageBuf[4:8]
+
+		fmt.Printf("API Key: %d, API Version: %d, Correlation ID: %v\n",
+			requestAPIKey, requestAPIVersion, correlationID)
+
+		// Check if this is an ApiVersions request (API Key 18)
+		if requestAPIKey == 18 {
+			handleApiVersions(conn, requestAPIVersion, correlationID)
+		} else {
+			// For other APIs, send basic response
+			sendBasicResponse(conn, correlationID)
+		}
 	}
 }
 
