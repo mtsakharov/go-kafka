@@ -14,8 +14,14 @@ func Handle(header protocol.RequestHeader, _ []byte) []byte {
 	// error_code
 	rb.PutInt16(errorCode)
 
-	// api_keys compact array (2 entries)
-	rb.PutCompactArrayLen(2)
+	// api_keys compact array (3 entries)
+	rb.PutCompactArrayLen(3)
+
+	// Entry: Fetch (key 1, v0–v16)
+	rb.PutInt16(protocol.APIKeyFetch)
+	rb.PutInt16(protocol.FetchMinVersion)
+	rb.PutInt16(protocol.FetchMaxVersion)
+	rb.TagBuffer()
 
 	// Entry: ApiVersions (key 18, v0–v4)
 	rb.PutInt16(protocol.APIKeyApiVersions)
