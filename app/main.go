@@ -14,8 +14,6 @@ func main() {
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
 	fmt.Println("Logs from your program will appear here!")
 
-	// TODO: Uncomment the code below to pass the first stage
-
 	l, err := net.Listen("tcp", "0.0.0.0:9092")
 	if err != nil {
 		fmt.Println("Failed to bind to port 9092")
@@ -41,7 +39,20 @@ func handleConnection(conn net.Conn) {
 		fmt.Println("error reading from connection: ", err.Error())
 		return
 	}
-	_, err = conn.Write([]byte{0, 0, 0, 1, 0, 0, 0, 7})
+
+	// Extract correlation_id from the request
+	// Offset: 4 (message_size) + 2 (request_api_key) + 2 (request_api_version) = 8
+	correlationID := buf[8:12]
+
+	// Build response: message_size (4 bytes) + correlation_id (4 bytes)
+	response := make([]byte, 8)
+	response[0] = 0 // message_size: 0 (any value works)
+	response[1] = 0
+	response[2] = 0
+	response[3] = 0
+	copy(response[4:8], correlationID) // Copy the correlation_id from request
+
+	_, err = conn.Write(response)
 	if err != nil {
 		fmt.Println("error writing to connection: ", err.Error())
 		return
