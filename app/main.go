@@ -8,12 +8,10 @@ import (
 	"os"
 )
 
-// Ensures gofmt doesn't remove the "net" and "os" imports in stage 1 (feel free to remove this!)
 var _ = net.Listen
 var _ = os.Exit
 
 func main() {
-	// You can use print statements as follows for debugging, they'll be visible when running tests.
 	fmt.Println("Logs from your program will appear here!")
 
 	l, err := net.Listen("tcp", "0.0.0.0:9092")
@@ -36,9 +34,8 @@ func main() {
 func handleConnection(conn net.Conn) {
 	defer conn.Close()
 
-	// Keep reading requests from the same connection
 	for {
-		// First, read the message size (4 bytes)
+		// Read the message size (4 bytes)
 		sizeBuf := make([]byte, 4)
 		_, err := io.ReadFull(conn, sizeBuf)
 		if err != nil {
@@ -53,7 +50,7 @@ func handleConnection(conn net.Conn) {
 		messageSize := binary.BigEndian.Uint32(sizeBuf)
 		fmt.Printf("Reading message of size: %d\n", messageSize)
 
-		// Read the rest of the message (header + body)
+		// Read the rest of the message
 		messageBuf := make([]byte, messageSize)
 		_, err = io.ReadFull(conn, messageBuf)
 		if err != nil {
@@ -61,22 +58,24 @@ func handleConnection(conn net.Conn) {
 			return
 		}
 
+		// Debug: print the entire message in hex
+		fmt.Printf("Message hex: % x\n", messageBuf)
+
 		// Parse request header
 		requestAPIKey := binary.BigEndian.Uint16(messageBuf[0:2])
 		requestAPIVersion := binary.BigEndian.Uint16(messageBuf[2:4])
-		correlationID := messageBuf[4:8]
+		correlationID := binary.BigEndian.Uint32(messageBuf[4:8])
 
-		fmt.Printf("API Key: %d, API Version: %d, Correlation ID: %v\n",
+		fmt.Printf("API Key: %d, API Version: %d, Correlation ID: %d\n",
 			requestAPIKey, requestAPIVersion, correlationID)
 
 		// Route to appropriate handler
 		if requestAPIKey == 18 {
-			handleApiVersions(conn, requestAPIVersion, correlationID)
+			handleApiVersions(conn, requestAPIVersion, messageBuf[4:8])
 		} else if requestAPIKey == 75 {
-			handleDescribeTopicPartitions(conn, requestAPIVersion, correlationID, messageBuf)
+			handleDescribeTopicPartitions(conn, requestAPIVersion, messageBuf[4:8], messageBuf)
 		} else {
-			// For other APIs, send basic response
-			sendBasicResponse(conn, correlationID)
+			sendBasicResponse(conn, messageBuf[4:8])
 		}
 	}
 }
@@ -84,188 +83,152 @@ func handleConnection(conn net.Conn) {
 func handleApiVersions(conn net.Conn, version uint16, correlationID []byte) {
 	var errorCode int16 = 0
 
-	// Check if the version is supported (we support versions 0-4)
-	if version < 0 || version > 4 {
-		errorCode = 35 // UNSUPPORTED_VERSION
+	if version > 4 {
+		errorCode = 35
 	}
 
-	// Build response body
 	body := make([]byte, 0)
 
-	// error_code (2 bytes)
+	// error_code
 	errorCodeBytes := make([]byte, 2)
 	binary.BigEndian.PutUint16(errorCodeBytes, uint16(errorCode))
 	body = append(body, errorCodeBytes...)
 
-	// api_keys COMPACT_ARRAY (2 elements)
+	// api_keys array (2 elements)
 	body = append(body, 0x03)
 
-	// First API entry: ApiVersions (API key 18)
-	apiKeyBytes := make([]byte, 2)
-	binary.BigEndian.PutUint16(apiKeyBytes, 18)
-	body = append(body, apiKeyBytes...)
+	// ApiVersions
+	body = append(body, 0x00, 0x12) // API key 18
+	body = append(body, 0x00, 0x00) // min version 0
+	body = append(body, 0x00, 0x04) // max version 4
+	body = append(body, 0x00)       // TAG_BUFFER
 
-	minVersionBytes := make([]byte, 2)
-	binary.BigEndian.PutUint16(minVersionBytes, 0)
-	body = append(body, minVersionBytes...)
+	// DescribeTopicPartitions
+	body = append(body, 0x00, 0x4b) // API key 75
+	body = append(body, 0x00, 0x00) // min version 0
+	body = append(body, 0x00, 0x00) // max version 0
+	body = append(body, 0x00)       // TAG_BUFFER
 
-	maxVersionBytes := make([]byte, 2)
-	binary.BigEndian.PutUint16(maxVersionBytes, 4)
-	body = append(body, maxVersionBytes...)
+	// throttle_time_ms
+	body = append(body, 0x00, 0x00, 0x00, 0x00)
 
-	body = append(body, 0x00) // TAG_BUFFER
+	// TAG_BUFFER
+	body = append(body, 0x00)
 
-	// Second API entry: DescribeTopicPartitions (API key 75)
-	apiKeyBytes2 := make([]byte, 2)
-	binary.BigEndian.PutUint16(apiKeyBytes2, 75)
-	body = append(body, apiKeyBytes2...)
-
-	minVersionBytes2 := make([]byte, 2)
-	binary.BigEndian.PutUint16(minVersionBytes2, 0)
-	body = append(body, minVersionBytes2...)
-
-	maxVersionBytes2 := make([]byte, 2)
-	binary.BigEndian.PutUint16(maxVersionBytes2, 0)
-	body = append(body, maxVersionBytes2...)
-
-	body = append(body, 0x00) // TAG_BUFFER
-
-	// throttle_time_ms (4 bytes)
-	throttleTimeBytes := make([]byte, 4)
-	binary.BigEndian.PutUint32(throttleTimeBytes, 0)
-	body = append(body, throttleTimeBytes...)
-
-	body = append(body, 0x00) // TAG_BUFFER
-
-	// Build complete response with header
+	// Build response
 	response := make([]byte, 0)
 
-	// message_size (4 bytes)
+	// message_size
 	messageSize := uint32(4 + len(body))
 	messageSizeBytes := make([]byte, 4)
 	binary.BigEndian.PutUint32(messageSizeBytes, messageSize)
 	response = append(response, messageSizeBytes...)
 
-	// correlation_id (4 bytes)
+	// correlation_id
 	response = append(response, correlationID...)
 
 	// body
 	response = append(response, body...)
 
-	fmt.Printf("Sending response: message_size=%d, total_bytes=%d\n", messageSize, len(response))
-
-	_, err := conn.Write(response)
-	if err != nil {
-		fmt.Println("error writing to connection: ", err.Error())
-		return
-	}
-}
-
-func parseCompactString(data []byte, offset int) (string, int) {
-	length := int(data[offset]) - 1 // COMPACT_STRING: actual_length = encoded_length - 1
-	offset++
-	if length < 0 {
-		return "", offset // null string
-	}
-	str := string(data[offset : offset+length])
-	offset += length
-	return str, offset
+	conn.Write(response)
 }
 
 func handleDescribeTopicPartitions(conn net.Conn, version uint16, correlationID []byte, messageBuf []byte) {
+	// Let's parse carefully by examining each byte
 	offset := 8 // After correlation_id
 
-	// Parse client_id (COMPACT_STRING) - we need to skip it
-	_, offset = parseCompactString(messageBuf, offset)
+	fmt.Printf("Parsing from offset %d\n", offset)
+	fmt.Printf("Bytes at offset: % x\n", messageBuf[offset:offset+10])
 
-	// Skip TAG_BUFFER for request header
+	// For DescribeTopicPartitions v0, the request header is:
+	// request_api_key (2) + request_api_version (2) + correlation_id (4) + client_id (COMPACT_STRING) + TAG_BUFFER (1)
+
+	// Parse client_id (COMPACT_STRING)
+	clientIdLen := int(messageBuf[offset])
+	fmt.Printf("Client ID length byte: %d (actual length: %d)\n", clientIdLen, clientIdLen-1)
 	offset++
 
-	// Now at request body
+	if clientIdLen > 1 {
+		clientId := string(messageBuf[offset : offset+clientIdLen-1])
+		fmt.Printf("Client ID: %s\n", clientId)
+		offset += clientIdLen - 1
+	}
+
+	// TAG_BUFFER for request header
+	tagBuf := messageBuf[offset]
+	fmt.Printf("Request header TAG_BUFFER: %d\n", tagBuf)
+	offset++
+
+	fmt.Printf("Now at offset %d (request body start)\n", offset)
+	fmt.Printf("Bytes: % x\n", messageBuf[offset:])
+
 	// Parse topics array (COMPACT_ARRAY)
-	topicsArrayLength := int(messageBuf[offset]) - 1
+	topicsLen := int(messageBuf[offset])
+	fmt.Printf("Topics array length byte: %d (actual length: %d)\n", topicsLen, topicsLen-1)
 	offset++
 
-	fmt.Printf("Topics array length: %d\n", topicsArrayLength)
+	// Parse topic name (COMPACT_STRING)
+	topicNameLen := int(messageBuf[offset])
+	fmt.Printf("Topic name length byte: %d (actual length: %d)\n", topicNameLen, topicNameLen-1)
+	offset++
 
-	// Parse first topic name (COMPACT_STRING)
-	topicName, offset := parseCompactString(messageBuf, offset)
-
-	fmt.Printf("Parsed topic name: '%s'\n", topicName)
+	topicName := string(messageBuf[offset : offset+topicNameLen-1])
+	fmt.Printf("Topic name: '%s'\n", topicName)
 
 	// Build response
 	response := make([]byte, 0)
 
-	// message_size placeholder (4 bytes)
+	// message_size placeholder
 	response = append(response, 0x00, 0x00, 0x00, 0x00)
 
 	// Response header v1
-	// correlation_id (4 bytes)
-	response = append(response, correlationID...)
-
-	// TAG_BUFFER for response header v1 (empty)
-	response = append(response, 0x00)
+	response = append(response, correlationID...) // correlation_id
+	response = append(response, 0x00)             // TAG_BUFFER
 
 	// Response body
-	// throttle_time_ms (4 bytes)
-	response = append(response, 0x00, 0x00, 0x00, 0x00)
-
-	// topics COMPACT_ARRAY (1 element)
-	response = append(response, 0x02) // 1 element (encoded as 2)
+	response = append(response, 0x00, 0x00, 0x00, 0x00) // throttle_time_ms
+	response = append(response, 0x02)                   // topics array (1 element)
 
 	// Topic entry
-	// error_code (2 bytes) - UNKNOWN_TOPIC_OR_PARTITION (3)
-	response = append(response, 0x00, 0x03)
+	response = append(response, 0x00, 0x03) // error_code: 3 (UNKNOWN_TOPIC_OR_PARTITION)
 
 	// topic_name (COMPACT_STRING)
-	response = append(response, byte(len(topicName)+1)) // length + 1
+	response = append(response, byte(len(topicName)+1))
 	response = append(response, []byte(topicName)...)
 
-	// topic_id (UUID - 16 bytes of zeros)
+	// topic_id (16 bytes of zeros)
 	response = append(response, make([]byte, 16)...)
 
-	// is_internal (BOOLEAN - false)
+	// is_internal
 	response = append(response, 0x00)
 
-	// partitions COMPACT_ARRAY (0 elements)
-	response = append(response, 0x01) // 0 elements (encoded as 1)
+	// partitions array (0 elements)
+	response = append(response, 0x01)
 
-	// topic_authorized_operations (4 bytes)
+	// topic_authorized_operations
 	response = append(response, 0x00, 0x00, 0x00, 0x00)
 
-	// TAG_BUFFER for topic (empty)
+	// TAG_BUFFER for topic
 	response = append(response, 0x00)
 
-	// next_cursor (NULLABLE_INT8 - null = -1 = 0xff)
+	// next_cursor (-1 for null)
 	response = append(response, 0xff)
 
-	// TAG_BUFFER for response body (empty)
+	// TAG_BUFFER for response
 	response = append(response, 0x00)
 
-	// Update message_size (everything after the message_size field)
+	// Update message_size
 	messageSize := uint32(len(response) - 4)
 	binary.BigEndian.PutUint32(response[0:4], messageSize)
 
-	fmt.Printf("Sending DescribeTopicPartitions response: message_size=%d, total_bytes=%d\n", messageSize, len(response))
+	fmt.Printf("Sending response: %d bytes (message_size=%d)\n", len(response), messageSize)
+	fmt.Printf("Response hex: % x\n", response)
 
-	_, err := conn.Write(response)
-	if err != nil {
-		fmt.Println("error writing to connection: ", err.Error())
-		return
-	}
+	conn.Write(response)
 }
 
 func sendBasicResponse(conn net.Conn, correlationID []byte) {
 	response := make([]byte, 8)
-	response[0] = 0
-	response[1] = 0
-	response[2] = 0
-	response[3] = 0
 	copy(response[4:8], correlationID)
-
-	_, err := conn.Write(response)
-	if err != nil {
-		fmt.Println("error writing to connection: ", err.Error())
-		return
-	}
+	conn.Write(response)
 }
