@@ -66,20 +66,62 @@ func handleApiVersions(conn net.Conn, version uint16, correlationID []byte) {
 		errorCode = 35 // UNSUPPORTED_VERSION
 	}
 
-	// Build response
-	response := make([]byte, 8)
+	// Build response body
+	body := make([]byte, 0)
 
-	// message_size (4 bytes) - set to 0 for now
-	binary.BigEndian.PutUint32(response[0:4], 0)
-
-	// correlation_id (4 bytes)
-	copy(response[4:8], correlationID)
-
-	// error_code (2 bytes) - this is the response body
+	// error_code (2 bytes)
 	errorCodeBytes := make([]byte, 2)
 	binary.BigEndian.PutUint16(errorCodeBytes, uint16(errorCode))
+	body = append(body, errorCodeBytes...)
 
-	response = append(response, errorCodeBytes...)
+	// api_keys COMPACT_ARRAY
+	// COMPACT_ARRAY length is encoded as length + 1
+	// We have 1 element, so we encode 2
+	body = append(body, 0x02) // array length: 1 element (encoded as 2)
+
+	// API entry for ApiVersions (API key 18)
+	// api_key (2 bytes)
+	apiKeyBytes := make([]byte, 2)
+	binary.BigEndian.PutUint16(apiKeyBytes, 18) // ApiVersions
+	body = append(body, apiKeyBytes...)
+
+	// min_version (2 bytes)
+	minVersionBytes := make([]byte, 2)
+	binary.BigEndian.PutUint16(minVersionBytes, 0)
+	body = append(body, minVersionBytes...)
+
+	// max_version (2 bytes)
+	maxVersionBytes := make([]byte, 2)
+	binary.BigEndian.PutUint16(maxVersionBytes, 4)
+	body = append(body, maxVersionBytes...)
+
+	// TAG_BUFFER for api_keys entry (empty)
+	body = append(body, 0x00)
+
+	// throttle_time_ms (4 bytes)
+	throttleTimeBytes := make([]byte, 4)
+	binary.BigEndian.PutUint32(throttleTimeBytes, 0)
+	body = append(body, throttleTimeBytes...)
+
+	// TAG_BUFFER for response (empty)
+	body = append(body, 0x00)
+
+	// Build complete response with header
+	response := make([]byte, 0)
+
+	// message_size (4 bytes) = correlation_id (4) + body length
+	messageSize := uint32(4 + len(body))
+	messageSizeBytes := make([]byte, 4)
+	binary.BigEndian.PutUint32(messageSizeBytes, messageSize)
+	response = append(response, messageSizeBytes...)
+
+	// correlation_id (4 bytes)
+	response = append(response, correlationID...)
+
+	// body
+	response = append(response, body...)
+
+	fmt.Printf("Sending response: message_size=%d, total_bytes=%d\n", messageSize, len(response))
 
 	_, err := conn.Write(response)
 	if err != nil {
