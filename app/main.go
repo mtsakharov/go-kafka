@@ -97,10 +97,10 @@ func handleApiVersions(conn net.Conn, version uint16, correlationID []byte) {
 
 	// api_keys COMPACT_ARRAY
 	// COMPACT_ARRAY length is encoded as length + 1
-	// We have 1 element, so we encode 2
-	body = append(body, 0x02) // array length: 1 element (encoded as 2)
+	// We have 2 elements, so we encode 3
+	body = append(body, 0x03) // array length: 2 elements (encoded as 3)
 
-	// API entry for ApiVersions (API key 18)
+	// First API entry: ApiVersions (API key 18)
 	// api_key (2 bytes)
 	apiKeyBytes := make([]byte, 2)
 	binary.BigEndian.PutUint16(apiKeyBytes, 18) // ApiVersions
@@ -115,6 +115,25 @@ func handleApiVersions(conn net.Conn, version uint16, correlationID []byte) {
 	maxVersionBytes := make([]byte, 2)
 	binary.BigEndian.PutUint16(maxVersionBytes, 4)
 	body = append(body, maxVersionBytes...)
+
+	// TAG_BUFFER for api_keys entry (empty)
+	body = append(body, 0x00)
+
+	// Second API entry: DescribeTopicPartitions (API key 75)
+	// api_key (2 bytes)
+	apiKeyBytes2 := make([]byte, 2)
+	binary.BigEndian.PutUint16(apiKeyBytes2, 75) // DescribeTopicPartitions
+	body = append(body, apiKeyBytes2...)
+
+	// min_version (2 bytes)
+	minVersionBytes2 := make([]byte, 2)
+	binary.BigEndian.PutUint16(minVersionBytes2, 0)
+	body = append(body, minVersionBytes2...)
+
+	// max_version (2 bytes)
+	maxVersionBytes2 := make([]byte, 2)
+	binary.BigEndian.PutUint16(maxVersionBytes2, 0)
+	body = append(body, maxVersionBytes2...)
 
 	// TAG_BUFFER for api_keys entry (empty)
 	body = append(body, 0x00)
