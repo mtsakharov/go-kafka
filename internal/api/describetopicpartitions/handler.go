@@ -2,6 +2,7 @@ package describetopicpartitions
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/codecrafters-io/kafka-starter-go/internal/metadata"
 	"github.com/codecrafters-io/kafka-starter-go/internal/protocol"
@@ -15,27 +16,35 @@ func NewHandler(meta *metadata.ClusterMetadata) func(protocol.RequestHeader, []b
 
 		offset := bodyOffset
 
-		// topics compact array
+		// topics compact array — read ALL topic names
 		topicCount, offset := protocol.ParseCompactArrayLen(payload, offset)
 		fmt.Printf("Topic count: %d\n", topicCount)
 
-		// First topic name
-		topicName, _ := protocol.ParseCompactString(payload, offset)
-		fmt.Printf("Topic name: '%s'\n", topicName)
+		topicNames := make([]string, 0, topicCount)
+		for i := 0; i < topicCount; i++ {
+			name, newOff := protocol.ParseCompactString(payload, offset)
+			offset = newOff
+			offset++ // TAG_BUFFER after each topic entry
+			topicNames = append(topicNames, name)
+			fmt.Printf("Topic name[%d]: '%s'\n", i, name)
+		}
+
+		// Sort alphabetically as required by the spec
+		sort.Strings(topicNames)
 
 		// Build response
 		rb := protocol.NewResponseBuilder(header.CorrelationID)
-		rb.TagBuffer()   // response header v1 TAG_BUFFER
-		rb.PutInt32(0)   // throttle_time_ms
-		rb.PutCompactArrayLen(1) // topics array (1 element)
+		rb.TagBuffer()                       // response header v1 TAG_BUFFER
+		rb.PutInt32(0)                       // throttle_time_ms
+		rb.PutCompactArrayLen(len(topicNames)) // topics array
 
-		// Look up the topic in cluster metadata
-		topic, found := meta.Topics[topicName]
-
-		if found {
-			writeKnownTopic(rb, topic)
-		} else {
-			writeUnknownTopic(rb, topicName)
+		for _, topicName := range topicNames {
+			topic, found := meta.Topics[topicName]
+			if found {
+				writeKnownTopic(rb, topic)
+			} else {
+				writeUnknownTopic(rb, topicName)
+			}
 		}
 
 		// next_cursor (null = 0xff)
