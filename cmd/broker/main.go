@@ -9,6 +9,7 @@ import (
 	"github.com/codecrafters-io/kafka-starter-go/internal/api"
 	"github.com/codecrafters-io/kafka-starter-go/internal/api/apiversions"
 	"github.com/codecrafters-io/kafka-starter-go/internal/api/describetopicpartitions"
+	"github.com/codecrafters-io/kafka-starter-go/internal/api/fetch"
 	"github.com/codecrafters-io/kafka-starter-go/internal/metadata"
 	"github.com/codecrafters-io/kafka-starter-go/internal/protocol"
 	"github.com/codecrafters-io/kafka-starter-go/internal/server"
@@ -35,6 +36,7 @@ func main() {
 	registry := api.NewRegistry()
 	registry.Register(protocol.APIKeyApiVersions, apiversions.Handle)
 	registry.Register(protocol.APIKeyDescribeTopicPartitions, describetopicpartitions.NewHandler(meta))
+	registry.Register(protocol.APIKeyFetch, fetch.Handle)
 
 	srv := server.New("0.0.0.0:9092", registry)
 	if err := srv.Start(); err != nil {
