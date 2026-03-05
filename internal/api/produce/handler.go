@@ -3,6 +3,8 @@ package produce
 import (
 	"encoding/binary"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/codecrafters-io/kafka-starter-go/internal/metadata"
 	"github.com/codecrafters-io/kafka-starter-go/internal/protocol"
@@ -27,7 +29,8 @@ func NewHandler(meta *metadata.ClusterMetadata) func(protocol.RequestHeader, []b
 		fmt.Printf("[produce] topic count: %d\n", topicCount)
 
 		type partitionEntry struct {
-			index int32
+			index   int32
+			records []byte // raw RecordBatch bytes from the request
 		}
 		type topicEntry struct {
 			name       string
@@ -50,18 +53,26 @@ func NewHandler(meta *metadata.ClusterMetadata) func(protocol.RequestHeader, []b
 				// index: INT32
 				idx := int32(binary.BigEndian.Uint32(payload[offset : offset+4]))
 				offset += 4
-				parts = append(parts, partitionEntry{index: idx})
 
-				// skip rest of partition_data entry:
-				// leader_epoch(4) + magic(1) + records(COMPACT_BYTES) + TAG_BUFFER(1)
-				// records = uvarint(len+1) + bytes — skip by reading the length
-				offset += 5 // leader_epoch(4) + magic(1)
+				// leader_epoch: INT32 (skip)
+				offset += 4
+
+				// records: COMPACT_RECORDS (uvarint = actualLen+1, then raw bytes)
 				recLen, newOff3 := readUvarint(payload, offset)
 				offset = newOff3
-				if recLen > 1 {
-					offset += int(recLen) - 1
+				var records []byte
+				if recLen > 0 {
+					actualLen := int(recLen) - 1
+					if actualLen > 0 {
+						records = make([]byte, actualLen)
+						copy(records, payload[offset:offset+actualLen])
+						offset += actualLen
+					}
 				}
+
 				offset++ // TAG_BUFFER for partition
+
+				parts = append(parts, partitionEntry{index: idx, records: records})
 			}
 
 			offset++ // TAG_BUFFER for topic
@@ -102,8 +113,12 @@ func NewHandler(meta *metadata.ClusterMetadata) func(protocol.RequestHeader, []b
 
 				rb.PutInt16(errCode)
 				if errCode == protocol.ErrNone {
+					// Write the RecordBatch to disk.
+					if err := writePartitionLog(meta.LogDir, t.name, p.index, p.records); err != nil {
+						fmt.Printf("[produce] failed to write log: %v\n", err)
+					}
 					rb.PutInt64(0)  // base_offset
-					rb.PutInt64(-1) // log_append_time_ms
+					rb.PutInt64(-1) // log_append_time_ms (-1 = create time)
 					rb.PutInt64(0)  // log_start_offset
 				} else {
 					rb.PutInt64(-1) // base_offset
@@ -117,11 +132,31 @@ func NewHandler(meta *metadata.ClusterMetadata) func(protocol.RequestHeader, []b
 			rb.TagBuffer() // TAG_BUFFER for topic
 		}
 
-		rb.PutInt32(0)  // throttle_time_ms — MUST come after responses
-		rb.TagBuffer()  // TAG_BUFFER for response
+		rb.PutInt32(0) // throttle_time_ms — MUST come after responses
+		rb.TagBuffer() // TAG_BUFFER for response
 
 		return rb.Build()
 	}
+}
+
+// writePartitionLog appends raw RecordBatch bytes to the partition log file,
+// creating the directory and file if they don't already exist.
+func writePartitionLog(logDir, topicName string, partitionIndex int32, records []byte) error {
+	dir := filepath.Join(logDir, fmt.Sprintf("%s-%d", topicName, partitionIndex))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("mkdir %s: %w", dir, err)
+	}
+	path := filepath.Join(dir, "00000000000000000000.log")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return fmt.Errorf("open log %s: %w", path, err)
+	}
+	defer f.Close()
+	if _, err := f.Write(records); err != nil {
+		return fmt.Errorf("write log %s: %w", path, err)
+	}
+	fmt.Printf("[produce] wrote %d bytes to %s\n", len(records), path)
+	return nil
 }
 
 // readUvarint reads an unsigned varint (protobuf style) from buf at offset.
