@@ -75,18 +75,44 @@ func NewHandler(meta *metadata.ClusterMetadata) func(protocol.RequestHeader, []b
 		rb.PutCompactArrayLen(len(topics)) // responses array — MUST come before throttle_time_ms
 
 		for _, t := range topics {
-			rb.PutCompactString(t.name)                 // name
-			rb.PutCompactArrayLen(len(t.partitions))    // partition_responses
+			rb.PutCompactString(t.name)              // name
+			rb.PutCompactArrayLen(len(t.partitions)) // partition_responses
+
+			topicMeta, topicKnown := meta.Topics[t.name]
 
 			for _, p := range t.partitions {
-				rb.PutInt32(p.index)                             // index
-				rb.PutInt16(protocol.ErrUnknownTopicOrPartition) // error_code: 3
-				rb.PutInt64(-1)                                  // base_offset
-				rb.PutInt64(-1)                                  // log_append_time_ms
-				rb.PutInt64(-1)                                  // log_start_offset
-				rb.PutCompactArrayLen(0)                         // record_errors (empty)
-				rb.PutByte(0x00)                                 // error_message (null)
-				rb.TagBuffer()                                   // TAG_BUFFER for partition
+				rb.PutInt32(p.index) // index
+
+				// Validate topic then partition.
+				var errCode int16
+				if !topicKnown {
+					errCode = protocol.ErrUnknownTopicOrPartition
+				} else {
+					partitionKnown := false
+					for _, pm := range topicMeta.Partitions {
+						if pm.PartitionIndex == p.index {
+							partitionKnown = true
+							break
+						}
+					}
+					if !partitionKnown {
+						errCode = protocol.ErrUnknownTopicOrPartition
+					}
+				}
+
+				rb.PutInt16(errCode)
+				if errCode == protocol.ErrNone {
+					rb.PutInt64(0)  // base_offset
+					rb.PutInt64(-1) // log_append_time_ms
+					rb.PutInt64(0)  // log_start_offset
+				} else {
+					rb.PutInt64(-1) // base_offset
+					rb.PutInt64(-1) // log_append_time_ms
+					rb.PutInt64(-1) // log_start_offset
+				}
+				rb.PutCompactArrayLen(0) // record_errors (empty)
+				rb.PutByte(0x00)         // error_message (null)
+				rb.TagBuffer()           // TAG_BUFFER for partition
 			}
 			rb.TagBuffer() // TAG_BUFFER for topic
 		}
