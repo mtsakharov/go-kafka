@@ -45,7 +45,6 @@ func NewProduceHandler(meta *metadata.ClusterMetadata) HandlerFunc {
 			for j := 0; j < partCount; j++ {
 				idx := int32(binary.BigEndian.Uint32(payload[offset : offset+4]))
 				offset += 4
-				offset += 4 // leader_epoch (INT32)
 
 				// records: COMPACT_RECORDS — uvarint(len+1) then raw bytes
 				recLen, newOff3 := readUvarint(payload, offset)
