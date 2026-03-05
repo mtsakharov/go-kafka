@@ -1,4 +1,4 @@
-package api
+package handler
 
 import "github.com/codecrafters-io/kafka-starter-go/internal/protocol"
 
@@ -17,8 +17,8 @@ func NewRegistry() *Registry {
 }
 
 // Register adds a handler for the given API key.
-func (r *Registry) Register(apiKey int16, handler HandlerFunc) {
-	r.handlers[apiKey] = handler
+func (r *Registry) Register(apiKey int16, h HandlerFunc) {
+	r.handlers[apiKey] = h
 }
 
 // Get returns the handler for the given API key, or nil if none is registered.

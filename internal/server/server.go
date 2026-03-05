@@ -1,25 +1,28 @@
 package server
 
 import (
+	"encoding/binary"
 	"fmt"
+	"io"
 	"net"
 	"os"
 
-	"github.com/codecrafters-io/kafka-starter-go/internal/api"
+	"github.com/codecrafters-io/kafka-starter-go/internal/handler"
+	"github.com/codecrafters-io/kafka-starter-go/internal/protocol"
 )
 
 // Server is a Kafka-compatible TCP server.
 type Server struct {
 	addr     string
-	registry *api.Registry
+	registry *handler.Registry
 }
 
-// New creates a Server that will listen on addr and route requests via registry.
-func New(addr string, registry *api.Registry) *Server {
+// New creates a Server that listens on addr and routes requests via registry.
+func New(addr string, registry *handler.Registry) *Server {
 	return &Server{addr: addr, registry: registry}
 }
 
-// Start begins listening for connections. It blocks forever.
+// Start listens for incoming connections. It blocks forever.
 func (s *Server) Start() error {
 	l, err := net.Listen("tcp", s.addr)
 	if err != nil {
@@ -29,10 +32,51 @@ func (s *Server) Start() error {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
-			fmt.Println("error accepting connection:", err.Error())
+			fmt.Println("error accepting connection:", err)
 			os.Exit(1)
 		}
-
-		go s.handleConnection(conn)
+		go s.handleConn(conn)
 	}
+}
+
+func (s *Server) handleConn(conn net.Conn) {
+	defer conn.Close()
+
+	for {
+		sizeBuf := make([]byte, 4)
+		if _, err := io.ReadFull(conn, sizeBuf); err != nil {
+			if err != io.EOF {
+				fmt.Println("error reading message size:", err)
+			}
+			return
+		}
+
+		messageSize := binary.BigEndian.Uint32(sizeBuf)
+		fmt.Printf("Reading message of size: %d\n", messageSize)
+
+		payload := make([]byte, messageSize)
+		if _, err := io.ReadFull(conn, payload); err != nil {
+			fmt.Println("error reading message:", err)
+			return
+		}
+
+		fmt.Printf("Message hex: % x\n", payload)
+
+		hdr := protocol.ParseRequestHeader(payload)
+		fmt.Printf("API Key: %d, API Version: %d, Correlation ID: %d\n",
+			hdr.APIKey, hdr.APIVersion, hdr.CorrelationID)
+
+		if h := s.registry.Get(hdr.APIKey); h != nil {
+			conn.Write(h(hdr, payload))
+		} else {
+			conn.Write(unknownAPIResponse(hdr))
+		}
+	}
+}
+
+// unknownAPIResponse returns a minimal response with just the correlation ID.
+func unknownAPIResponse(hdr protocol.RequestHeader) []byte {
+	resp := make([]byte, 8)
+	binary.BigEndian.PutUint32(resp[4:8], uint32(hdr.CorrelationID))
+	return resp
 }

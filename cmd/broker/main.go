@@ -6,11 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/codecrafters-io/kafka-starter-go/internal/api"
-	"github.com/codecrafters-io/kafka-starter-go/internal/api/apiversions"
-	"github.com/codecrafters-io/kafka-starter-go/internal/api/describetopicpartitions"
-	"github.com/codecrafters-io/kafka-starter-go/internal/api/fetch"
-	"github.com/codecrafters-io/kafka-starter-go/internal/api/produce"
+	"github.com/codecrafters-io/kafka-starter-go/internal/handler"
 	"github.com/codecrafters-io/kafka-starter-go/internal/metadata"
 	"github.com/codecrafters-io/kafka-starter-go/internal/protocol"
 	"github.com/codecrafters-io/kafka-starter-go/internal/server"
@@ -19,26 +15,28 @@ import (
 func main() {
 	fmt.Println("Logs from your program will appear here!")
 
-	// Read log.dirs from server.properties (passed as first argument).
-	logDir := "/tmp/kraft-combined-logs" // default fallback
+	logDir := "/tmp/kraft-combined-logs"
 	if len(os.Args) > 1 {
 		if dir, err := readLogDir(os.Args[1]); err == nil {
 			logDir = dir
 		}
 	}
 
-	// Load cluster metadata from the log file.
 	meta, err := metadata.Load(logDir)
 	if err != nil {
 		fmt.Println("Warning: could not load cluster metadata:", err)
-		meta = &metadata.ClusterMetadata{Topics: make(map[string]*metadata.TopicMetadata)}
+		meta = &metadata.ClusterMetadata{
+			LogDir:     logDir,
+			Topics:     make(map[string]*metadata.TopicMetadata),
+			TopicsByID: make(map[[16]byte]*metadata.TopicMetadata),
+		}
 	}
 
-	registry := api.NewRegistry()
-	registry.Register(protocol.APIKeyApiVersions, apiversions.Handle)
-	registry.Register(protocol.APIKeyDescribeTopicPartitions, describetopicpartitions.NewHandler(meta))
-	registry.Register(protocol.APIKeyFetch, fetch.NewHandler(meta))
-	registry.Register(protocol.APIKeyProduce, produce.NewHandler(meta))
+	registry := handler.NewRegistry()
+	registry.Register(protocol.APIKeyApiVersions, handler.HandleApiVersions)
+	registry.Register(protocol.APIKeyDescribeTopicPartitions, handler.NewDescribeTopicsHandler(meta))
+	registry.Register(protocol.APIKeyFetch, handler.NewFetchHandler(meta))
+	registry.Register(protocol.APIKeyProduce, handler.NewProduceHandler(meta))
 
 	srv := server.New("0.0.0.0:9092", registry)
 	if err := srv.Start(); err != nil {
