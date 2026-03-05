@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/codecrafters-io/kafka-starter-go/internal/metadata"
-	"github.com/codecrafters-io/kafka-starter-go/internal/protocol"
+	"github.com/mtsakharov/go-kafka/internal/metadata"
+	"github.com/mtsakharov/go-kafka/internal/protocol"
 )
 
 // NewFetchHandler returns a HandlerFunc for Fetch (API key 1).
@@ -62,7 +62,7 @@ func NewFetchHandler(meta *metadata.ClusterMetadata) HandlerFunc {
 			rb.PutBytes(t.topicID[:])
 			rb.PutCompactArrayLen(1) // 1 partition entry
 
-			topic, known := meta.TopicsByID[t.topicID]
+			topic, known := meta.GetTopicByID(t.topicID)
 			if !known {
 				rb.PutInt32(t.partitionIndex)
 				rb.PutInt16(protocol.ErrUnknownTopicID)
@@ -74,7 +74,7 @@ func NewFetchHandler(meta *metadata.ClusterMetadata) HandlerFunc {
 				rb.PutCompactBytes(nil) // records (null)
 				rb.TagBuffer()
 			} else {
-				records := readPartitionLog(meta.LogDir, topic.Name, t.partitionIndex)
+				records := readLastRecordBatch(meta.LogDir, topic.Name, t.partitionIndex)
 				rb.PutInt32(t.partitionIndex)
 				rb.PutInt16(protocol.ErrNone)
 				rb.PutInt64(1)              // high_watermark
@@ -95,9 +95,9 @@ func NewFetchHandler(meta *metadata.ClusterMetadata) HandlerFunc {
 	}
 }
 
-// readPartitionLog returns the raw bytes of a partition log file, or nil if
-// the file doesn't exist or is empty.
-func readPartitionLog(logDir, topicName string, partitionIndex int32) []byte {
+// readLastRecordBatch returns the newest full RecordBatch from the partition
+// log, or nil if the file doesn't exist / has no complete batches.
+func readLastRecordBatch(logDir, topicName string, partitionIndex int32) []byte {
 	path := filepath.Join(logDir,
 		fmt.Sprintf("%s-%d", topicName, partitionIndex),
 		"00000000000000000000.log")
@@ -108,6 +108,30 @@ func readPartitionLog(logDir, topicName string, partitionIndex int32) []byte {
 		return nil
 	}
 
-	fmt.Printf("[fetch] read %d bytes from %s\n", len(data), path)
-	return data
+	offset := 0
+	lastStart := -1
+	lastEnd := -1
+	for offset+12 <= len(data) {
+		batchLength := int(binary.BigEndian.Uint32(data[offset+8 : offset+12]))
+		if batchLength <= 0 {
+			break
+		}
+		end := offset + 12 + batchLength
+		if end > len(data) {
+			break
+		}
+		lastStart = offset
+		lastEnd = end
+		offset = end
+	}
+
+	if lastStart < 0 {
+		fmt.Printf("[fetch] no complete batches in: %s\n", path)
+		return nil
+	}
+
+	last := make([]byte, lastEnd-lastStart)
+	copy(last, data[lastStart:lastEnd])
+	fmt.Printf("[fetch] read latest batch %d bytes from %s\n", len(last), path)
+	return last
 }

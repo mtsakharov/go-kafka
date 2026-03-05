@@ -1,3 +1,10 @@
+// Package protocol implements the Kafka binary wire protocol.
+//
+// It provides:
+//   - API key and error code constants
+//   - RequestHeader parsing (fixed 8-byte header + flexible client_id header)
+//   - Compact encoding helpers: ParseCompactString, ParseNullableString, ParseCompactArrayLen
+//   - ResponseBuilder for constructing framed binary responses
 package protocol
 
 import "encoding/binary"
@@ -9,6 +16,7 @@ import "encoding/binary"
 const (
 	APIKeyProduce                 int16 = 0
 	APIKeyFetch                   int16 = 1
+	APIKeyCreateTopics            int16 = 19
 	APIKeyApiVersions             int16 = 18
 	APIKeyDescribeTopicPartitions int16 = 75
 )
@@ -22,6 +30,8 @@ const (
 	ProduceMaxVersion                 int16 = 11
 	FetchMinVersion                   int16 = 0
 	FetchMaxVersion                   int16 = 16
+	CreateTopicsMinVersion            int16 = 7
+	CreateTopicsMaxVersion            int16 = 7
 	ApiVersionsMinVersion             int16 = 0
 	ApiVersionsMaxVersion             int16 = 4
 	DescribeTopicPartitionsMinVersion int16 = 0
@@ -36,6 +46,7 @@ const (
 	ErrNone                    int16 = 0
 	ErrUnknownTopicOrPartition int16 = 3
 	ErrUnsupportedVersion      int16 = 35
+	ErrTopicAlreadyExists      int16 = 36
 	ErrUnknownTopicID          int16 = 100
 )
 

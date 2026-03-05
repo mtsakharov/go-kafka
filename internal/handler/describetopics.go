@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/codecrafters-io/kafka-starter-go/internal/metadata"
-	"github.com/codecrafters-io/kafka-starter-go/internal/protocol"
+	"github.com/mtsakharov/go-kafka/internal/metadata"
+	"github.com/mtsakharov/go-kafka/internal/protocol"
 )
 
 // NewDescribeTopicsHandler returns a HandlerFunc for DescribeTopicPartitions (API key 75).
@@ -36,7 +36,7 @@ func NewDescribeTopicsHandler(meta *metadata.ClusterMetadata) HandlerFunc {
 		rb.PutCompactArrayLen(len(topicNames))
 
 		for _, topicName := range topicNames {
-			topic, found := meta.Topics[topicName]
+			topic, found := meta.GetTopic(topicName)
 			if found {
 				writeKnownTopic(rb, topic)
 			} else {

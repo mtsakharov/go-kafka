@@ -1,3 +1,10 @@
+// Package server implements the Kafka TCP server.
+//
+// [Server] listens on a TCP address, accepts connections, and for each
+// connection reads a stream of length-framed Kafka messages. Each message is
+// dispatched to the appropriate [handler.HandlerFunc] via the [handler.Registry].
+//
+// Message framing: [INT32 big-endian size][payload bytes].
 package server
 
 import (
@@ -7,8 +14,8 @@ import (
 	"net"
 	"os"
 
-	"github.com/codecrafters-io/kafka-starter-go/internal/handler"
-	"github.com/codecrafters-io/kafka-starter-go/internal/protocol"
+	"github.com/mtsakharov/go-kafka/internal/handler"
+	"github.com/mtsakharov/go-kafka/internal/protocol"
 )
 
 // Server is a Kafka-compatible TCP server.

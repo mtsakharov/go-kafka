@@ -1,34 +1,118 @@
 [![progress-banner](https://backend.codecrafters.io/progress/kafka/d7dd82df-6d4e-4d06-a219-c6f98b40f35d)](https://app.codecrafters.io/users/codecrafters-bot?r=2qF)
 
-This is a starting point for Go solutions to the
-["Build Your Own Kafka" Challenge](https://codecrafters.io/challenges/kafka).
+# Kafka Broker in Go
 
-In this challenge, you'll build a toy Kafka clone that's capable of accepting
-and responding to ApiVersions & Fetch API requests. You'll also learn about
-encoding and decoding messages using the Kafka wire protocol. You'll also learn
-about handling the network protocol, event loops, TCP sockets and more.
+A from-scratch Kafka-compatible broker built as part of the [CodeCrafters "Build Your Own Kafka"](https://codecrafters.io/challenges/kafka) challenge. Implements the Kafka binary wire protocol over TCP and supports the core Produce / Fetch flow with on-disk persistence.
 
-**Note**: If you're viewing this repo on GitHub, head over to
-[codecrafters.io](https://codecrafters.io) to try the challenge.
+---
 
-# Passing the first stage
+## Features
 
-The entry point for your Kafka implementation is in `app/main.go`. Study and
-uncomment the relevant code, and push your changes to pass the first stage:
+| API | Key | Versions | What it does |
+|---|---|---|---|
+| Produce | 0 | 0 – 11 | Validates topic/partition, writes RecordBatch to disk |
+| Fetch | 1 | 0 – 16 | Reads RecordBatch bytes from partition log file |
+| ApiVersions | 18 | 0 – 4 | Advertises supported APIs and version ranges |
+| DescribeTopicPartitions | 75 | 0 – 0 | Returns topic/partition metadata from cluster log |
 
-```sh
-git commit -am "pass 1st stage" # any msg
-git push origin master
+---
+
+## Project Structure
+
+```
+cmd/broker/
+  main.go              entry point — reads server.properties, wires everything together
+
+internal/
+  protocol/
+    protocol.go        Kafka binary protocol: API keys, error codes, request header,
+                       response builder, COMPACT_STRING / COMPACT_ARRAY helpers
+
+  metadata/
+    metadata.go        Parses __cluster_metadata-0 log file;
+                       builds in-memory TopicMetadata + PartitionMetadata maps
+
+  handler/
+    handler.go         HandlerFunc type + Registry (maps API key → handler)
+    apiversions.go     ApiVersions handler
+    describetopics.go  DescribeTopicPartitions handler
+    fetch.go           Fetch handler
+    produce.go         Produce handler
+
+  server/
+    server.go          TCP listener, framed message reading, API key dispatch
 ```
 
-That's all!
+---
 
-# Stage 2 & beyond
+## How It Works
 
-Note: This section is for stages 2 and beyond.
+### Request lifecycle
 
-1. Ensure you have `go (1.25)` installed locally
-1. Run `./your_program.sh` to run your Kafka broker, which is implemented in
-   `app/main.go`.
-1. Commit your changes and run `git push origin master` to submit your solution
-   to CodeCrafters. Test output will be streamed to your terminal.
+```
+Client TCP connection
+  │
+  │   [4-byte big-endian message size] + [payload bytes]
+  ▼
+server.handleConn
+  │   reads size → reads payload → parses RequestHeader
+  │   (api_key int16, api_version int16, correlation_id int32)
+  ▼
+handler.Registry.Get(apiKey) → HandlerFunc
+  │   routes to the registered handler
+  ▼
+HandlerFunc(header, payload) → []byte
+  │   parses request body, builds binary response
+  ▼
+conn.Write(response)
+```
+
+### On-disk storage
+
+Data root is the `log.dirs` value from `server.properties` (default `/tmp/kraft-combined-logs`).
+
+```
+<log.dirs>/
+  __cluster_metadata-0/
+    00000000000000000000.log   ← TopicRecord + PartitionRecord batches
+  <topic>-<partition>/
+    00000000000000000000.log   ← RecordBatch data for that partition
+```
+
+When a Produce request arrives for a valid topic/partition, the raw RecordBatch bytes from the request are appended directly to the partition log file (create + mkdir if needed).
+
+### Kafka wire protocol highlights
+
+- Every message is framed: `[INT32 size][payload]`
+- Flexible API versions (v9+) use compact encodings:
+  - `COMPACT_STRING` — `uint8(len+1)` then bytes
+  - `COMPACT_ARRAY` — `uint8(count+1)` then elements
+  - `TAG_BUFFER` — trailing `0x00` on every struct
+- Request header v2: fixed 8 bytes + `NULLABLE_STRING` client_id + TAG_BUFFER
+- Response header v1: correlation_id + TAG_BUFFER
+
+---
+
+## Running Locally
+
+```bash
+# Build
+go build -o /tmp/broker ./cmd/broker
+
+# Run
+/tmp/broker /tmp/server.properties
+```
+
+Minimal `server.properties`:
+
+```properties
+log.dirs=/tmp/kraft-combined-logs
+```
+
+The broker listens on **port 9092**.
+
+To submit to CodeCrafters:
+
+```bash
+git push origin master
+```

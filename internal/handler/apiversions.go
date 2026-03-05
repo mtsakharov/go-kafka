@@ -1,6 +1,6 @@
 package handler
 
-import "github.com/codecrafters-io/kafka-starter-go/internal/protocol"
+import "github.com/mtsakharov/go-kafka/internal/protocol"
 
 // HandleApiVersions processes an ApiVersions request (API key 18).
 func HandleApiVersions(header protocol.RequestHeader, _ []byte) []byte {
@@ -12,7 +12,7 @@ func HandleApiVersions(header protocol.RequestHeader, _ []byte) []byte {
 	rb := protocol.NewResponseBuilder(header.CorrelationID)
 
 	rb.PutInt16(errorCode)
-	rb.PutCompactArrayLen(4) // 4 supported API keys
+	rb.PutCompactArrayLen(5) // 5 supported API keys
 
 	rb.PutInt16(protocol.APIKeyProduce)
 	rb.PutInt16(protocol.ProduceMinVersion)
@@ -27,6 +27,11 @@ func HandleApiVersions(header protocol.RequestHeader, _ []byte) []byte {
 	rb.PutInt16(protocol.APIKeyApiVersions)
 	rb.PutInt16(protocol.ApiVersionsMinVersion)
 	rb.PutInt16(protocol.ApiVersionsMaxVersion)
+	rb.TagBuffer()
+
+	rb.PutInt16(protocol.APIKeyCreateTopics)
+	rb.PutInt16(protocol.CreateTopicsMinVersion)
+	rb.PutInt16(protocol.CreateTopicsMaxVersion)
 	rb.TagBuffer()
 
 	rb.PutInt16(protocol.APIKeyDescribeTopicPartitions)

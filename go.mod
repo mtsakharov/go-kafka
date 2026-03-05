@@ -1,3 +1,3 @@
-module github.com/codecrafters-io/kafka-starter-go
+module github.com/mtsakharov/go-kafka
 
 go 1.25.0

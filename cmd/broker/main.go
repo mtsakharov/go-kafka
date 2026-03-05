@@ -6,10 +6,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/codecrafters-io/kafka-starter-go/internal/handler"
-	"github.com/codecrafters-io/kafka-starter-go/internal/metadata"
-	"github.com/codecrafters-io/kafka-starter-go/internal/protocol"
-	"github.com/codecrafters-io/kafka-starter-go/internal/server"
+	"github.com/mtsakharov/go-kafka/internal/handler"
+	"github.com/mtsakharov/go-kafka/internal/metadata"
+	"github.com/mtsakharov/go-kafka/internal/protocol"
+	"github.com/mtsakharov/go-kafka/internal/server"
 )
 
 func main() {
@@ -34,6 +34,7 @@ func main() {
 
 	registry := handler.NewRegistry()
 	registry.Register(protocol.APIKeyApiVersions, handler.HandleApiVersions)
+	registry.Register(protocol.APIKeyCreateTopics, handler.NewCreateTopicsHandler(meta))
 	registry.Register(protocol.APIKeyDescribeTopicPartitions, handler.NewDescribeTopicsHandler(meta))
 	registry.Register(protocol.APIKeyFetch, handler.NewFetchHandler(meta))
 	registry.Register(protocol.APIKeyProduce, handler.NewProduceHandler(meta))

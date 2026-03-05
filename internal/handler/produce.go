@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/codecrafters-io/kafka-starter-go/internal/metadata"
-	"github.com/codecrafters-io/kafka-starter-go/internal/protocol"
+	"github.com/mtsakharov/go-kafka/internal/metadata"
+	"github.com/mtsakharov/go-kafka/internal/protocol"
 )
 
 // NewProduceHandler returns a HandlerFunc for Produce (API key 0).
@@ -76,7 +76,7 @@ func NewProduceHandler(meta *metadata.ClusterMetadata) HandlerFunc {
 			rb.PutCompactString(t.name)
 			rb.PutCompactArrayLen(len(t.partitions))
 
-			topicMeta, topicKnown := meta.Topics[t.name]
+			topicMeta, topicKnown := meta.GetTopic(t.name)
 
 			for _, p := range t.partitions {
 				rb.PutInt32(p.index)
