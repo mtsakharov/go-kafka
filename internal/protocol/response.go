@@ -31,6 +31,13 @@ func (rb *ResponseBuilder) PutInt32(v int32) {
 	rb.buf = append(rb.buf, b...)
 }
 
+// PutInt64 appends a big-endian int64.
+func (rb *ResponseBuilder) PutInt64(v int64) {
+	b := make([]byte, 8)
+	binary.BigEndian.PutUint64(b, uint64(v))
+	rb.buf = append(rb.buf, b...)
+}
+
 // PutByte appends a single byte.
 func (rb *ResponseBuilder) PutByte(v byte) {
 	rb.buf = append(rb.buf, v)
