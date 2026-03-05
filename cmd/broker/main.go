@@ -36,7 +36,7 @@ func main() {
 	registry := api.NewRegistry()
 	registry.Register(protocol.APIKeyApiVersions, apiversions.Handle)
 	registry.Register(protocol.APIKeyDescribeTopicPartitions, describetopicpartitions.NewHandler(meta))
-	registry.Register(protocol.APIKeyFetch, fetch.Handle)
+	registry.Register(protocol.APIKeyFetch, fetch.NewHandler(meta))
 
 	srv := server.New("0.0.0.0:9092", registry)
 	if err := srv.Start(); err != nil {
