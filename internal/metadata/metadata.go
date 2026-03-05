@@ -25,7 +25,8 @@ type PartitionMetadata struct {
 
 // ClusterMetadata is the parsed result of the cluster metadata log.
 type ClusterMetadata struct {
-	Topics    map[string]*TopicMetadata  // keyed by topic name
+	LogDir     string
+	Topics     map[string]*TopicMetadata  // keyed by topic name
 	TopicsByID map[[16]byte]*TopicMetadata // keyed by UUID
 }
 
@@ -48,6 +49,7 @@ func Load(logDir string) (*ClusterMetadata, error) {
 	}
 
 	cm := &ClusterMetadata{
+		LogDir:     logDir,
 		Topics:     make(map[string]*TopicMetadata),
 		TopicsByID: make(map[[16]byte]*TopicMetadata),
 	}

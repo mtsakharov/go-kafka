@@ -1,7 +1,10 @@
 package fetch
 
 import (
+	"encoding/binary"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/codecrafters-io/kafka-starter-go/internal/metadata"
 	"github.com/codecrafters-io/kafka-starter-go/internal/protocol"
@@ -43,11 +46,7 @@ func NewHandler(meta *metadata.ClusterMetadata) func(protocol.RequestHeader, []b
 
 			var partitionIndex int32
 			if partCount > 0 {
-				// read partition_index from first partition
-				partitionIndex = int32(payload[offset])<<24 |
-					int32(payload[offset+1])<<16 |
-					int32(payload[offset+2])<<8 |
-					int32(payload[offset+3])
+				partitionIndex = int32(binary.BigEndian.Uint32(payload[offset : offset+4]))
 				offset += partCount * 33
 			}
 
@@ -58,39 +57,41 @@ func NewHandler(meta *metadata.ClusterMetadata) func(protocol.RequestHeader, []b
 
 		// Build response
 		rb := protocol.NewResponseBuilder(header.CorrelationID)
-		rb.TagBuffer()                       // response header v1 TAG_BUFFER
-		rb.PutInt32(0)                       // throttle_time_ms
-		rb.PutInt16(0)                       // error_code (top-level, always 0)
-		rb.PutInt32(0)                       // session_id
-		rb.PutCompactArrayLen(len(topics))   // responses array
+		rb.TagBuffer()                     // response header v1 TAG_BUFFER
+		rb.PutInt32(0)                     // throttle_time_ms
+		rb.PutInt16(0)                     // error_code (top-level)
+		rb.PutInt32(0)                     // session_id
+		rb.PutCompactArrayLen(len(topics)) // responses array
 
 		for _, t := range topics {
 			rb.PutBytes(t.topicID[:])  // topic_id (16 bytes)
 			rb.PutCompactArrayLen(1)   // 1 partition entry
 
-			_, known := meta.TopicsByID[t.topicID]
-			if known {
-				// Topic exists but has no messages
-				rb.PutInt32(t.partitionIndex)    // partition_index
-				rb.PutInt16(protocol.ErrNone)    // error_code: 0
-				rb.PutInt64(0)                   // high_watermark
-				rb.PutInt64(0)                   // last_stable_offset
-				rb.PutInt64(0)                   // log_start_offset
-				rb.PutByte(0x00)                 // aborted_transactions (null)
-				rb.PutInt32(-1)                  // preferred_read_replica
-				rb.PutByte(0x00)                 // records (null = no messages)
-				rb.TagBuffer()                   // TAG_BUFFER for partition
-			} else {
+			topic, known := meta.TopicsByID[t.topicID]
+			if !known {
 				// Unknown topic
-				rb.PutInt32(t.partitionIndex)           // partition_index
-				rb.PutInt16(protocol.ErrUnknownTopicID) // error_code: 100
+				rb.PutInt32(t.partitionIndex)
+				rb.PutInt16(protocol.ErrUnknownTopicID) // 100
 				rb.PutInt64(-1)                         // high_watermark
 				rb.PutInt64(-1)                         // last_stable_offset
 				rb.PutInt64(-1)                         // log_start_offset
 				rb.PutByte(0x00)                        // aborted_transactions (null)
 				rb.PutInt32(-1)                         // preferred_read_replica
-				rb.PutByte(0x00)                        // records (null)
-				rb.TagBuffer()                          // TAG_BUFFER for partition
+				rb.PutCompactBytes(nil)                 // records (null)
+				rb.TagBuffer()
+			} else {
+				// Read raw RecordBatch bytes from the partition log file
+				records := readPartitionLog(meta.LogDir, topic.Name, t.partitionIndex)
+
+				rb.PutInt32(t.partitionIndex)
+				rb.PutInt16(protocol.ErrNone) // 0
+				rb.PutInt64(1)               // high_watermark
+				rb.PutInt64(0)               // last_stable_offset
+				rb.PutInt64(0)               // log_start_offset
+				rb.PutByte(0x00)             // aborted_transactions (null)
+				rb.PutInt32(-1)              // preferred_read_replica
+				rb.PutCompactBytes(records)  // raw RecordBatch bytes (nil = empty topic)
+				rb.TagBuffer()
 			}
 
 			rb.TagBuffer() // TAG_BUFFER for topic
@@ -100,4 +101,21 @@ func NewHandler(meta *metadata.ClusterMetadata) func(protocol.RequestHeader, []b
 
 		return rb.Build()
 	}
+}
+
+// readPartitionLog reads the raw bytes of the partition log file.
+// Returns nil if the file doesn't exist or is empty.
+func readPartitionLog(logDir, topicName string, partitionIndex int32) []byte {
+	path := filepath.Join(logDir,
+		fmt.Sprintf("%s-%d", topicName, partitionIndex),
+		"00000000000000000000.log")
+
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		fmt.Printf("[fetch] no log file or empty: %s\n", path)
+		return nil
+	}
+
+	fmt.Printf("[fetch] read %d bytes from %s\n", len(data), path)
+	return data
 }

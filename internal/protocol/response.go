@@ -59,6 +59,26 @@ func (rb *ResponseBuilder) PutCompactArrayLen(n int) {
 	rb.buf = append(rb.buf, byte(n+1))
 }
 
+// PutUvarint appends an unsigned varint (Protocol Buffers style).
+func (rb *ResponseBuilder) PutUvarint(v uint64) {
+	for v >= 0x80 {
+		rb.buf = append(rb.buf, byte(v)|0x80)
+		v >>= 7
+	}
+	rb.buf = append(rb.buf, byte(v))
+}
+
+// PutCompactBytes appends COMPACT_NULLABLE_BYTES:
+// null → 0x00, non-null → uvarint(len+1) then the bytes.
+func (rb *ResponseBuilder) PutCompactBytes(data []byte) {
+	if data == nil {
+		rb.buf = append(rb.buf, 0x00)
+		return
+	}
+	rb.PutUvarint(uint64(len(data) + 1))
+	rb.buf = append(rb.buf, data...)
+}
+
 // TagBuffer appends a TAG_BUFFER (0x00).
 func (rb *ResponseBuilder) TagBuffer() {
 	rb.buf = append(rb.buf, 0x00)
