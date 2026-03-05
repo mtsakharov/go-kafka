@@ -72,8 +72,7 @@ func NewHandler(meta *metadata.ClusterMetadata) func(protocol.RequestHeader, []b
 		// Build response
 		rb := protocol.NewResponseBuilder(header.CorrelationID)
 		rb.TagBuffer()                     // response header v1 TAG_BUFFER
-		rb.PutInt32(0)                     // throttle_time_ms
-		rb.PutCompactArrayLen(len(topics)) // responses array
+		rb.PutCompactArrayLen(len(topics)) // responses array — MUST come before throttle_time_ms
 
 		for _, t := range topics {
 			rb.PutCompactString(t.name)                 // name
@@ -92,7 +91,8 @@ func NewHandler(meta *metadata.ClusterMetadata) func(protocol.RequestHeader, []b
 			rb.TagBuffer() // TAG_BUFFER for topic
 		}
 
-		rb.TagBuffer() // TAG_BUFFER for response
+		rb.PutInt32(0)  // throttle_time_ms — MUST come after responses
+		rb.TagBuffer()  // TAG_BUFFER for response
 
 		return rb.Build()
 	}
